@@ -240,3 +240,45 @@ class PrereqDoctorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class Backend2026CompatTests(unittest.TestCase):
+    """Fixes for firstmate 2026-12 backend compat (verified against 9a88e88)."""
+
+    def test_brief_replaces_task_and_spec(self):
+        with tempfile.TemporaryDirectory() as d:
+            brief = Path(d) / "brief.md"
+            brief.write_text("## Captain's intent\n{TASK}\n## Firstmate spec\n{FIRSTMATE_SPEC}\n")
+            fb._replace_task_in_brief(brief, "fix the thing")
+            text = brief.read_text()
+            self.assertNotIn("{TASK}", text)
+            self.assertNotIn("{FIRSTMATE_SPEC}", text)
+            self.assertEqual(text.count("fix the thing"), 2)
+
+    def test_merge_does_not_forward_removed_yolo_flag(self):
+        with mock.patch.object(fb, "_run", return_value={"ok": True}) as m:
+            with mock.patch.object(fb, "resolve_home", return_value=Path("/tmp")):
+                fb.merge("task-1", "https://example.test/o/r/pulls/1")
+                cmd = m.call_args[0][0]
+        self.assertNotIn("--yolo", cmd)
+        self.assertEqual(cmd[:3], [str(fb.FM_BIN / "fm-pr-merge.sh"), "task-1", "https://example.test/o/r/pulls/1"])
+
+    def test_merge_extra_flags_placement(self):
+        with mock.patch.object(fb, "_run", return_value={"ok": True}) as m:
+            with mock.patch.object(fb, "resolve_home", return_value=Path("/tmp")):
+                fb.merge("t", "u", extra=["--squash"])
+                cmd = m.call_args[0][0]
+        self.assertEqual(cmd[cmd.index("--") + 1:], ["--squash"])
+
+    def test_steer_resolve_key_after_target(self):
+        with mock.patch.object(fb, "_run", return_value={"ok": True}) as m:
+            with mock.patch.object(fb, "resolve_home", return_value=Path("/tmp")):
+                fb.steer("task-9", "please answer", resolve_key="k1")
+                cmd = m.call_args[0][0]
+        # usage: fm-send.sh <target> [--resolve-key <key>]... <text...>
+        self.assertEqual(cmd[1:4], ["task-9", "--resolve-key", "k1"])
+        self.assertEqual(cmd[4], "please answer")
+
+
+if __name__ == "__main__":
+    unittest.main()
