@@ -206,9 +206,14 @@ def _replace_task_in_brief(brief_path: Path, task_text: str) -> None:
     leaving a literal {TASK} anywhere would confuse the crewmate).
     """
     text = brief_path.read_text(encoding="utf-8")
-    if "{TASK}" not in text:
-        return
-    text = text.replace("{TASK}", task_text)
+    if "{TASK}" in text:
+        text = text.replace("{TASK}", task_text)
+    # 2026-12 firstmate briefs carry a second placeholder for the ship-time
+    # spec; fm-spawn.sh refuses to spawn while it remains. The bridge has no
+    # separate spec source, so restate the task there (it already contains
+    # acceptance + ship contract).
+    if "{FIRSTMATE_SPEC}" in text:
+        text = text.replace("{FIRSTMATE_SPEC}", task_text)
     brief_path.write_text(text, encoding="utf-8")
 
 
@@ -324,7 +329,7 @@ def steer(
     home_p = resolve_home(home)
     cmd = [str(FM_BIN / "fm-send.sh"), task_id, message]
     if resolve_key:
-        cmd[1:1] = ["--resolve-key", resolve_key]
+        cmd[2:2] = ["--resolve-key", resolve_key]
     return _run(cmd, home=home_p)
 
 
@@ -342,18 +347,23 @@ def merge(
     *,
     home: str | Path | None = None,
     yolo: str = "off",
+    extra: list[str] | None = None,
 ) -> dict:
     """Merge a crewmate's PR. GATED: caller must have explicit captain word.
 
-    Never call this without the captain saying "merge". yolo default off.
+    Never call this without the captain saying "merge". The 2026-12 firstmate
+    fm-pr-merge.sh dropped the old `--yolo` flag entirely (gates are now
+    built-in and it rejects unknown args as forge merge flags on some
+    forges), so we no longer forward it; `yolo` stays as an accepted no-op
+    for old call sites. Pass forge flags (after `--` semantics) via `extra`.
     """
     home_p = resolve_home(home)
     if yolo not in VALID_YOLO:
         raise FirstmateError(f"invalid yolo {yolo!r}; expected {VALID_YOLO}")
-    return _run(
-        [str(FM_BIN / "fm-pr-merge.sh"), task_id, pr_url, "--yolo", yolo],
-        home=home_p,
-    )
+    cmd = [str(FM_BIN / "fm-pr-merge.sh"), task_id, pr_url]
+    if extra:
+        cmd += ["--", *extra]
+    return _run(cmd, home=home_p)
 
 
 def decide(
